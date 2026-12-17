@@ -1,0 +1,81 @@
+name: zap-cinemas
+
+# A api e o worker usam a mesma imagem, construída uma só vez pelo serviço api.
+x-api: &api
+  image: zap-cinemas-api
+  pull_policy: never
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://zap:${DB_PASSWORD}@postgres:5432/zap
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: zap
+      POSTGRES_USER: zap
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U zap"], interval: 5s, retries: 10 }
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --notify-keyspace-events Ex --maxmemory-policy noeviction
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    build: ./api
+    command: sh -c "npx prisma migrate deploy && node dist/seed.js && exec node dist/main.js"
+    # Cartazes enviados no backoffice (servidos em /uploads).
+    volumes: [uploads:/app/uploads]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/v1/health"]
+      interval: 5s
+      retries: 20
+      start_period: 20s
+
+  worker:
+    <<: *api
+    command: node dist/worker.js
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    build: ./web
+    environment:
+      API_INTERNAL_URL: http://api:4000
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/manifest.webmanifest"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Servidor de email de testes: recebe tudo e mostra em http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["${MAILPIT_PORT:-8025}:8025"]
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    ports: ["${HTTP_PORT:-80}:80"]
+    volumes: [./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro]
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  uploads: {}

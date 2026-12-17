@@ -1,0 +1,15 @@
+{
+  "name": "Cinema · Validação",
+  "short_name": "Validação",
+  "description": "Validação de bilhetes à entrada e no bar.",
+  "lang": "pt",
+  "id": "/staff",
+  "start_url": "/staff",
+  "scope": "/staff",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#060a12",
+  "theme_color": "#060a12",
+  "icons": [{ "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

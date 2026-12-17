@@ -1,0 +1,505 @@
+// Valores monetários em Kz (inteiros). Datas em UTC.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  STAFF_DOOR
+  STAFF_BAR
+  BOX_OFFICE
+  MANAGER
+  ADMIN
+}
+
+enum Format {
+  F2D
+  F3D
+  VIP
+}
+
+enum SeatKind {
+  STANDARD
+  VIP
+  ACCESSIBLE
+  BLOCKED
+}
+
+enum TicketType {
+  NORMAL
+  STUDENT
+  CHILD
+  SENIOR
+}
+
+enum SessionStatus {
+  DRAFT
+  PUBLISHED
+  SOLD_OUT
+  FINISHED
+  CANCELLED
+}
+
+enum OrderStatus {
+  PENDING
+  AWAITING_PAYMENT
+  PAID
+  ISSUED
+  EXPIRED
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum Channel {
+  ONLINE
+  BOX_OFFICE
+}
+
+enum PaymentMethod {
+  MULTICAIXA_EXPRESS
+  MULTICAIXA_REFERENCE
+  CARD
+  WALLET
+  CASH
+  TPA // cartão no terminal da bilheteira
+  CREDIT // crédito da conta (RN-41, RN-42)
+  POINTS // pontos ZAP Fã (RN-71)
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum ScanResult {
+  VALID
+  ALREADY_USED
+  WRONG_SESSION
+  WRONG_ROOM
+  OUT_OF_WINDOW
+  CANCELLED
+  INVALID_SIGNATURE
+}
+
+enum ScanKind {
+  DOOR
+  BAR
+}
+
+enum RefundStatus {
+  PENDING_APPROVAL // RN-46: acima do limite, espera por um gestor
+  APPROVED
+  DONE
+  REJECTED
+}
+
+enum RefundDestination {
+  ORIGINAL_METHOD
+  ACCOUNT_CREDIT
+}
+
+enum PromotionKind {
+  PERCENT
+  FIXED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  phone        String?
+  passwordHash String?
+  pinHash      String? // funcionários
+  role         Role      @default(CUSTOMER)
+  cinemaId     String? // funcionários e gestores
+  cinema       Cinema?   @relation(fields: [cinemaId], references: [id])
+  points       Int       @default(0) // saldo actual; o histórico está em PointsLedger
+  credit       Int       @default(0) // Kz em crédito (RN-41, RN-42)
+  favoriteCinemaId String?
+  notifyEmail  Boolean   @default(true)
+  notifySms    Boolean   @default(true)
+  pinFailures  Int       @default(0)
+  lockedUntil  DateTime? // RN-81 e PIN de funcionário
+  blockedAt    DateTime? // bloqueada pelo backoffice
+  active       Boolean   @default(true) // funcionários desactivados
+  orders       Order[]   @relation("customer")
+  sales        Order[]   @relation("seller")
+  scans        Scan[]
+  refreshTokens RefreshToken[]
+  ledger       PointsLedger[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
+  deletedAt    DateTime? // RN-82: dados anonimizados
+}
+
+// Refresh tokens rotativos (cap. 12). Reutilizar um token já rodado revoga a família inteira.
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  family    String // "<início em ms>.<aleatório>": o início limita a sessão do /staff a 8 horas
+  tokenHash String    @unique
+  claims    Json? // posto e sala do /staff
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([family])
+}
+
+model Cinema {
+  id         String      @id @default(cuid())
+  name       String
+  address    String
+  city       String
+  lat        Float?
+  lng        Float?
+  rooms      Room[]
+  staff      User[]
+  priceRules PriceRule[]
+  snacks     Snack[]
+  active     Boolean     @default(true)
+}
+
+model Room {
+  id          String    @id @default(cuid())
+  cinemaId    String
+  cinema      Cinema    @relation(fields: [cinemaId], references: [id])
+  name        String
+  formats     Format[]
+  noSingleGap Boolean   @default(true) // RN-14
+  seats       Seat[]
+  sessions    Session[]
+
+  @@unique([cinemaId, name])
+}
+
+model Seat {
+  id     String      @id @default(cuid())
+  roomId String
+  room   Room        @relation(fields: [roomId], references: [id])
+  row    String
+  number Int
+  x      Int // coluna na grelha; um salto em x é um corredor
+  y      Int
+  kind   SeatKind    @default(STANDARD)
+  items  OrderItem[]
+  sold   SoldSeat[]
+
+  @@unique([roomId, row, number])
+  @@unique([roomId, x, y])
+}
+
+model Movie {
+  id          String    @id @default(cuid())
+  title       String
+  slug        String    @unique
+  synopsis    String
+  durationMin Int
+  ageRating   Int // 6, 12, 14, 16, 18
+  genres      String[]
+  cast        String[]
+  language    String
+  posterUrl   String
+  backdropUrl String?
+  trailerUrl  String?
+  rating      Float?
+  releaseDate DateTime
+  showUntil   DateTime? // fim de exibição previsto
+  featured    Boolean   @default(false)
+  active      Boolean   @default(true)
+  sessions    Session[]
+  alerts      ComingSoonAlert[]
+}
+
+// Botão "Avisar-me" dos filmes brevemente (cap. 3.1)
+model ComingSoonAlert {
+  id         String    @id @default(cuid())
+  movieId    String
+  movie      Movie     @relation(fields: [movieId], references: [id])
+  email      String
+  createdAt  DateTime  @default(now())
+  notifiedAt DateTime?
+
+  @@unique([movieId, email])
+}
+
+model Session {
+  id        String        @id @default(cuid())
+  movieId   String
+  movie     Movie         @relation(fields: [movieId], references: [id])
+  roomId    String
+  room      Room          @relation(fields: [roomId], references: [id])
+  startsAt  DateTime
+  endsAt    DateTime
+  format    Format
+  status    SessionStatus @default(DRAFT)
+  cancelReason String?
+  cancelledAt  DateTime?
+  seriesId  String? // sessões criadas em série
+  soldSeats SoldSeat[]
+  orders    Order[]
+
+  @@unique([roomId, startsAt])
+  @@index([movieId, startsAt])
+  @@index([status, startsAt])
+}
+
+model PriceRule {
+  id         String     @id @default(cuid())
+  cinemaId   String
+  cinema     Cinema     @relation(fields: [cinemaId], references: [id])
+  format     Format
+  ticketType TicketType
+  weekday    Int? // 0 (domingo) a 6; null = todos os dias
+  amount     Int
+  validFrom  DateTime
+  validTo    DateTime?
+
+  @@index([cinemaId, format])
+}
+
+model Order {
+  id              String       @id @default(cuid())
+  code            String       @unique
+  userId          String?
+  user            User?        @relation("customer", fields: [userId], references: [id])
+  sellerId        String? // funcionário da bilheteira
+  seller          User?        @relation("seller", fields: [sellerId], references: [id])
+  nif             String? // RN-37
+  termsAcceptedAt DateTime?
+  email           String
+  phone           String
+  sessionId       String
+  session         Session      @relation(fields: [sessionId], references: [id])
+  channel         Channel      @default(ONLINE)
+  status          OrderStatus  @default(PENDING)
+  reservation     Boolean      @default(false) // modo reserva, pago na bilheteira (cap. 10.5)
+  subtotal        Int
+  discount        Int          @default(0)
+  pointsUsed      Int          @default(0) // RN-71
+  pointsDiscount  Int          @default(0)
+  creditUsed      Int          @default(0)
+  serviceFee      Int          @default(0)
+  total           Int
+  promotionId     String?
+  promotion       Promotion?   @relation(fields: [promotionId], references: [id])
+  qrVersion       Int          @default(1) // RN-52
+  exchangeCount   Int          @default(0) // RN-40
+  exchangedAt     DateTime?
+  cancelReason    String?
+  cancelledAt     DateTime?
+  remindedAt      DateTime?
+  holdId          String
+  holdExpiresAt   DateTime
+  paidAt          DateTime?
+  ticketEmailedAt DateTime?
+  items           OrderItem[]
+  snacks          OrderSnack[]
+  payments        Payment[]
+  refunds         Refund[]
+  soldSeats       SoldSeat[]
+  scans           Scan[]
+  createdAt       DateTime     @default(now())
+
+  @@index([status, holdExpiresAt])
+  @@index([holdId])
+  @@index([sessionId])
+  @@index([promotionId, email])
+  @@index([userId])
+  @@index([email])
+}
+
+// Um por lugar
+model OrderItem {
+  id         String     @id @default(cuid())
+  orderId    String
+  order      Order      @relation(fields: [orderId], references: [id])
+  seatId     String
+  seat       Seat       @relation(fields: [seatId], references: [id])
+  ticketType TicketType
+  price      Int
+  admittedAt DateTime? // RN-54
+  admittedBy String?
+
+  @@unique([orderId, seatId])
+}
+
+// A chave primária garante que um lugar só é vendido uma vez por sessão
+model SoldSeat {
+  sessionId String
+  seatId    String
+  orderId   String
+  session   Session @relation(fields: [sessionId], references: [id])
+  seat      Seat    @relation(fields: [seatId], references: [id])
+  order     Order   @relation(fields: [orderId], references: [id])
+
+  @@id([sessionId, seatId])
+  @@index([orderId])
+}
+
+model Snack {
+  id          String       @id @default(cuid())
+  cinemaId    String
+  cinema      Cinema       @relation(fields: [cinemaId], references: [id])
+  name        String
+  description String       @default("")
+  emoji       String       @default("🍿")
+  price       Int
+  dailyStock  Int? // null = sem limite
+  active      Boolean      @default(true)
+  orders      OrderSnack[]
+  usage       SnackUsage[]
+}
+
+// Unidades reservadas ou vendidas por dia (RN-61)
+model SnackUsage {
+  snackId String
+  day     DateTime @db.Date
+  used    Int      @default(0)
+  snack   Snack    @relation(fields: [snackId], references: [id])
+
+  @@id([snackId, day])
+}
+
+model OrderSnack {
+  id          String    @id @default(cuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id])
+  snackId     String
+  snack       Snack     @relation(fields: [snackId], references: [id])
+  quantity    Int
+  unitPrice   Int
+  deliveredAt DateTime? // RN-57
+
+  @@unique([orderId, snackId])
+}
+
+// Listas vazias = aplica-se a todos
+model Promotion {
+  id         String        @id @default(cuid())
+  code       String        @unique
+  kind       PromotionKind
+  value      Int
+  maxUses    Int?
+  maxPerUser Int?          @default(1)
+  minTotal   Int?
+  validFrom  DateTime
+  validTo    DateTime
+  movieIds   String[]
+  cinemaIds  String[]
+  formats    Format[]
+  usedCount  Int           @default(0)
+  orders     Order[]
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id])
+  method         PaymentMethod
+  status         PaymentStatus @default(CREATED)
+  amount         Int
+  provider       String
+  providerRef    String?       @unique // RN-32
+  idempotencyKey String
+  instructions   Json? // ex.: entidade e referência Multicaixa
+  expiresAt      DateTime?
+  checkedAt      DateTime? // última consulta ao fornecedor
+  createdAt      DateTime      @default(now())
+  confirmedAt    DateTime?
+  refunds        Refund[]
+
+  @@unique([orderId, idempotencyKey])
+  @@index([status])
+}
+
+model Scan {
+  id        String     @id @default(cuid())
+  clientId  String?    @unique // id gerado no tablet; torna a sincronização offline idempotente
+  orderId   String?
+  order     Order?     @relation(fields: [orderId], references: [id])
+  staffId   String
+  staff     User       @relation(fields: [staffId], references: [id])
+  cinemaId  String
+  post      String
+  kind      ScanKind   @default(DOOR)
+  result    ScanResult
+  admitted  Int        @default(0)
+  offline   Boolean    @default(false)
+  conflict  Boolean    @default(false) // RN-58: o mesmo bilhete lido em dois postos offline
+  scannedAt DateTime   @default(now())
+
+  @@index([orderId])
+  @@index([cinemaId, scannedAt])
+}
+
+model Refund {
+  id           String            @id @default(cuid())
+  orderId      String
+  order        Order             @relation(fields: [orderId], references: [id])
+  paymentId    String?
+  payment      Payment?          @relation(fields: [paymentId], references: [id])
+  amount       Int
+  destination  RefundDestination
+  status       RefundStatus
+  reason       String
+  requestedBy  String? // null = cliente ou sistema
+  approvedBy   String?
+  createdAt    DateTime          @default(now())
+  processedAt  DateTime?
+
+  @@index([status])
+  @@index([orderId])
+}
+
+// RN-70 a RN-72. Os ganhos têm validade e "remaining"; os gastos consomem os ganhos mais antigos.
+model PointsLedger {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  orderId   String?
+  delta     Int
+  remaining Int       @default(0)
+  reason    String
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+  @@index([orderId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  reason    String?
+  cinemaId  String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// Configurações editáveis no backoffice; têm prioridade sobre o .env
+model Setting {
+  key   String @id
+  value Json
+}

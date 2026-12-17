@@ -1,0 +1,41 @@
+# Lint, testes e build em cada pull request (cap. 14).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: zap, POSTGRES_PASSWORD: zap, POSTGRES_DB: zap }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U zap" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    env:
+      # Os testes de integração usam estes serviços (um schema novo por execução).
+      TEST_DATABASE_URL: postgresql://zap:zap@localhost:5432/zap
+      TEST_REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      # RN-15 depende dos eventos de expiração de chaves do Redis.
+      - run: docker exec ${{ job.services.redis.id }} redis-cli config set notify-keyspace-events Ex
+      - run: npm run test:e2e
+      - run: npm run build

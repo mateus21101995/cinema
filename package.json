@@ -1,0 +1,12 @@
+{
+  "name": "zap-cinemas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/ensure-env.mjs && docker compose build api && docker compose build web && docker compose up -d --wait && docker compose ps",
+    "stop": "docker compose down",
+    "logs": "docker compose logs -f --tail=100",
+    "reset": "docker compose down -v && npm start",
+    "test": "npm --prefix api test && npm --prefix api run test:e2e"
+  }
+}

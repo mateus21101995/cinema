@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800"><defs>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a0a2a"/><stop offset=".62" stop-color="#2b35b8"/><stop offset="1" stop-color="#0a0a2a"/></linearGradient>
+<radialGradient id="g"><stop offset="0" stop-color="#9aa4ff"/><stop offset=".3" stop-color="#9aa4ff" stop-opacity=".75"/><stop offset="1" stop-color="#2b35b8" stop-opacity="0"/></radialGradient></defs>
+<rect width="1600" height="800" fill="url(#s)"/><circle cx="1152" cy="266" r="272" fill="url(#g)"/><circle cx="1152" cy="266" r="80" fill="#9aa4ff"/>
+<path d="M0 800L0 496Q160 403 320 466Q480 436 640 532Q800 459 960 470Q1120 406 1280 491Q1440 460 1600 535L1600 800Z" fill="#0a0a2a" opacity="0.45"/><path d="M0 800L0 576Q160 485 320 609Q480 476 640 588Q800 489 960 529Q1120 503 1280 591Q1440 535 1600 558L1600 800Z" fill="#0a0a2a" opacity="0.7"/><path d="M0 800L0 664Q160 594 320 624Q480 542 640 668Q800 540 960 630Q1120 560 1280 645Q1440 573 1600 659L1600 800Z" fill="#0a0a2a" opacity="0.95"/></svg>

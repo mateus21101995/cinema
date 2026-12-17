@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-poppins), system-ui, sans-serif;
+}
+
+@theme {
+  /* Cores do logótipo (cap. 2) */
+  --color-zap: #00a6e8;
+  --color-deep: #005fad;
+  --color-danger: #da2439;
+  --color-vip: #73308f;
+  --color-wallet: #00ac74;
+  --color-ok: #93c849;
+  --color-warn: #f1e807;
+  --color-ink: #060a12;
+  --color-card: #111826;
+  --color-line: #232c3f;
+  --color-muted: #9aa5b8;
+
+  --animate-rise: rise 0.45s ease-out both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-ink font-sans text-slate-100;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display font-bold;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-zap;
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility bg-rainbow {
+  background-image: linear-gradient(90deg, #da2439, #73308f, #005fad, #00a6e8, #00ac74, #93c849, #f1e807);
+}
+
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white/5 px-5 text-sm font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-primary {
+  @apply border-transparent bg-linear-to-r from-[#5fd4ff] to-zap text-ink shadow-[0_6px_24px_-6px] shadow-zap/60 hover:brightness-110;
+}
+
+@utility panel {
+  @apply rounded-2xl border border-line bg-card;
+}
+
+@utility field {
+  @apply min-h-11 w-full rounded-xl border border-line bg-ink px-3 text-base text-slate-100 placeholder:text-muted/70;
+}
+
+@utility chip {
+  @apply inline-flex min-h-9 items-center justify-center rounded-lg border border-line px-3 text-sm font-semibold transition hover:border-zap;
+}
